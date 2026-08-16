@@ -73,7 +73,16 @@ async fn main() -> anyhow::Result<()> {
             })
         })
         .options(poise::FrameworkOptions {
-            commands: vec![read(), unread(), count(), month(), year(), history(), edit(), who_read()],
+            commands: vec![
+                read(),
+                unread(),
+                count(),
+                month(),
+                year(),
+                history(),
+                edit(),
+                who_read(),
+            ],
             ..Default::default()
         })
         .build();

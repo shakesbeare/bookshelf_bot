@@ -34,6 +34,12 @@ pub struct BookRead {
 pub struct Book(pub String);
 
 #[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct UserCount(pub i64);
+
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
+pub struct User(pub String);
+
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
 pub struct LeaderboardEntry {
     pub username: String,
     pub books_read: i64,
@@ -278,6 +284,7 @@ impl Database {
         Ok(list)
     }
 
+    /// Returns the details of the book which is read by the given user
     pub async fn book_read_by<S: AsRef<str>>(&mut self, username: S, title: S) -> Result<BookRead> {
         let user_id = self.ensure_user(&username).await?;
         let book_id = self.ensure_book(&title).await?;
@@ -296,6 +303,37 @@ impl Database {
         .await?;
 
         Ok(book)
+    }
+
+    /// Returns the count of users who have read the given book
+    pub async fn count_reads<S: AsRef<str>>(&mut self, title: S) -> Result<UserCount> {
+        let book_id = self.ensure_book(&title).await?;
+        let count: UserCount = sqlx::query_as::<_, UserCount>(
+            r#"SELECT COUNT(*) FROM user_books_read
+            WHERE book_id = $1;
+            "#,
+        )
+        .bind(book_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(count)
+    }
+
+    /// Return a list of all users who have read the given book
+    pub async fn who_read<S: AsRef<str>>(&mut self, title: S) -> Result<Vec<User>> {
+        let book_id = self.ensure_book(&title).await?;
+        let users: Vec<User> = sqlx::query_as::<_, User>(
+            r#"SELECT users.username FROM user_books_read
+            INNER JOIN users ON users.id = user_books_read.user_id
+            WHERE book_id = $1;
+            "#,
+        )
+        .bind(book_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(users)
     }
 
     /// Update all books in the database to use title case

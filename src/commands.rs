@@ -23,17 +23,25 @@ use uuid::Uuid;
 #[poise::command(slash_command)]
 pub async fn count(
     ctx: crate::Context<'_>,
-    #[description = "Username"] username: Option<String>,
+    #[description = "Book Title"] title: Option<String>,
 ) -> Result<()> {
-    tracing::info!("{} used `{}`", ctx.author().name, ctx.command().name);
+    tracing::info!("{} used `{}`", ctx.author().name, ctx.invocation_string());
     tracing::trace!("Counting books");
     tracing::trace!("Acquiring mutex");
     let mut db = DB.get().context("Failed to acquire DB Mutex")?.lock().await;
-    let username = username.unwrap_or(ctx.author().name.clone());
-    tracing::trace!("Getting count");
-    let count = db.count_books_read(&username).await?;
-    ctx.send(poise::CreateReply::default().content(format!("You have read {} books.", count)))
-        .await?;
+    if let Some(title) = title {
+        let count = db.count_reads(&title).await?;
+        let p = if count.0 > 1 { "people" } else { "person" };
+
+        ctx.reply(format!("{} has been read by {} {}.", &title, count.0, p))
+            .await?;
+    } else {
+        let username = ctx.author().name.clone();
+        tracing::trace!("Getting count");
+        let count = db.count_books_read(&username).await?;
+        ctx.send(poise::CreateReply::default().content(format!("You have read {} books.", count)))
+            .await?;
+    }
     Ok(())
 }
 
@@ -50,10 +58,10 @@ pub async fn history(
     #[description = "Username"] username: Option<String>,
 ) -> Result<()> {
     tracing::info!("{} used `{}`", ctx.author().name, ctx.invocation_string());
-    tracing::trace!("Listing all read books for {}", ctx.author().name);
+    let username = username.unwrap_or(ctx.author().name.clone());
+    tracing::trace!("Listing all read books for {}", &username);
     tracing::trace!("Acquiring Mutex");
     let mut db = DB.get().context("Failed to acquire DB Mutex")?.lock().await;
-    let username = username.unwrap_or(ctx.author().name.clone());
     tracing::trace!("Getting list");
     let list = db
         .books_read_by(&username, time_period.unwrap_or_default())
@@ -94,7 +102,7 @@ pub async fn history(
     ctx.send(
         poise::CreateReply::default().embed(
             serenity::CreateEmbed::new()
-                .title(format!("Books Read By {}:", ctx.author().name))
+                .title(format!("Books Read By {}:", username))
                 .description(content),
         ),
     )
@@ -320,6 +328,25 @@ pub async fn year(ctx: crate::Context<'_>) -> Result<()> {
 }
 
 #[poise::command(slash_command)]
+pub async fn who_read(
+    ctx: crate::Context<'_>,
+    #[description = "Book Title"] title: String,
+) -> Result<()> {
+    tracing::info!("{} used `{:?}`", ctx.author().name, ctx.invocation_string());
+    let mut db = DB.get().context("Failed to acquire DB Mutex")?.lock().await;
+    let users = db.who_read(&title).await?;
+    let mut msg = String::new();
+    for user in users {
+        msg.push_str(&format!("- {}\n", user.0));
+    }
+
+    ctx.reply(format!("{} has been read by:\n{}", &title, msg))
+        .await?;
+
+    Ok(())
+}
+
+#[poise::command(slash_command)]
 pub async fn edit(
     ctx: crate::Context<'_>,
     #[description = "Book Title"] title: String,
@@ -328,7 +355,15 @@ pub async fn edit(
         poise::Context::Application(app) => {
             let mut db = DB.get().unwrap().lock().await;
             let username = ctx.author().name.as_str();
-            let mut book = db.book_read_by(username, &title).await?;
+            let Ok(mut book) = db.book_read_by(username, &title).await else {
+                ctx.send(
+                    poise::CreateReply::default()
+                        .content("You have not read that book (or an error occurred).")
+                        .ephemeral(true),
+                )
+                .await?;
+                return Ok(());
+            };
             book.datetime.push('Z');
             let datetime: chrono::DateTime<Utc> = book.datetime.parse()?;
             let month: chrono::Month = (datetime.month() as u8).try_into()?;

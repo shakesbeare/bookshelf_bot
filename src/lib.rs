@@ -29,10 +29,6 @@ pub struct InteractionWaker {
     id: String,
 }
 
-// Automatically keep monthly and yearly leaderboards
-// Simple command to mark a book as completed
-// Interface for old people
-
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum WinState {
     NotTime,

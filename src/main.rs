@@ -84,8 +84,10 @@ async fn main() -> anyhow::Result<()> {
         .framework(framework)
         .await?;
 
-    if let Err(e) = client.start().await {
-        println!("Client error: {e:?}");
+    tracing::info!("Starting client");
+    while let Err(e) = client.start().await {
+        tracing::error!("Client encountered an error: {e:?}");
+        tracing::info!("Restarting client");
     }
 
     Ok(())

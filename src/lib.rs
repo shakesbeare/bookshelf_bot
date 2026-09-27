@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod database;
 pub mod schedule;
+pub mod fuzzy;
 
 use anyhow::Error;
 use chrono::DateTime;

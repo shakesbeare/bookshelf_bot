@@ -4,14 +4,11 @@ use crate::INTERACTION_WAKER;
 use crate::TitleCase as _;
 use crate::database::BookRead;
 use crate::database::Since;
+use crate::fuzzy::ListFormatter;
+use crate::fuzzy::Matcher;
 use crate::make_leaderboard;
 use anyhow::Context as _;
 use anyhow::Result;
-use nucleo::Config;
-use nucleo::Matcher;
-use nucleo::pattern::CaseMatching;
-use nucleo::pattern::Normalization;
-use nucleo::pattern::Pattern;
 use poise::Modal;
 use poise::serenity_prelude as serenity;
 
@@ -20,6 +17,7 @@ use ::serenity::all::CreateActionRow;
 use ::serenity::all::CreateButton;
 use chrono::prelude::*;
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 #[poise::command(slash_command)]
@@ -109,13 +107,49 @@ pub async fn unread(
     ctx: crate::Context<'_>,
     #[description = "Book Title"] title: String,
 ) -> Result<()> {
+    let mut rx = INTERACTION_WAKER.get().unwrap().subscribe();
     tracing::info!("{} used `{:?}`", ctx.author().name, ctx.invocation_string());
     tracing::trace!("Attempting to remove read entry for book");
     tracing::trace!("Acquiring mutex");
     let mut db = DB.get().context("Failed to acquire DB Mutex")?.lock().await;
     let username = ctx.author();
+    let mut matched_title = title.clone();
+    if let Ok(books) = db.all_books().await {
+        let books: Vec<&str> = books.iter().map(|b| b.0.as_str()).collect();
+        let matcher = Matcher::new(title.clone());
+        let matches = matcher.find(books);
+        if let Some(matches) = matches {
+            let title_list = ListFormatter::new(matches.clone())
+                .italicize(true)
+                .use_bullets(true)
+                .format();
+            let mut buttons = Vec::new();
+            let mut interactions = HashMap::new();
+            for title in matches {
+                let uuid = Uuid::new_v4();
+                buttons.push(CreateButton::new(uuid.to_string()).label(title.to_string()));
+                interactions.insert(uuid.to_string(), title.to_string());
+            }
+            let reply = poise::CreateReply::default()
+                .content("Select the book title to unread:".to_string())
+                .ephemeral(true)
+                .components(vec![CreateActionRow::Buttons(buttons)]);
+            ctx.send(reply).await?;
+            loop {
+                let response = rx.recv().await.unwrap();
+                let selected_title = interactions.get(&response.id);
+                if let Some(title) = selected_title {
+                    matched_title = title.to_string();
+                    break;
+                }
+            }
+        }
+    } else {
+        tracing::error!("Failed to acquire book history to check for typos, skipping fuzzy match");
+    }
+
     tracing::trace!("Updating database");
-    let Ok(count) = db.user_unread_book(&username.name, &title).await else {
+    let Ok(count) = db.user_unread_book(&username.name, &matched_title).await else {
         tracing::trace!("User has not read book");
         ctx.send(
             poise::CreateReply::default()
@@ -159,23 +193,13 @@ pub async fn read(
 
     if let Ok(books) = db.all_books().await {
         let books: Vec<&str> = books.iter().map(|b| b.0.as_str()).collect();
-        let mut matcher = Matcher::new(Config::DEFAULT);
-        let matches: Vec<&str> =
-            Pattern::parse(title.as_str(), CaseMatching::Ignore, Normalization::Smart)
-                .match_list(books, &mut matcher)
-                .iter()
-                .map(|m| m.0)
-                .collect();
-        if !matches.is_empty() {
-            let mut title_list = String::new();
-            let mut first = true;
-            for m in matches {
-                title_list.push_str(&format!("- *{}* ", m.trim_end()));
-                if !first {
-                    title_list.push('\n');
-                }
-                first = false;
-            }
+        let matcher = Matcher::new(title.clone());
+        let matches = matcher.find(books);
+        if let Some(matches) = matches {
+            let title_list = ListFormatter::new(matches)
+                .italicize(true)
+                .use_bullets(true)
+                .format();
             let continue_uuid = Uuid::new_v4();
             let cancel_uuid = Uuid::new_v4();
             let reply = poise::CreateReply::default()
@@ -185,7 +209,7 @@ pub async fn read(
                 ))
                 .ephemeral(true)
                 .components(vec![CreateActionRow::Buttons(vec![
-                    CreateButton::new(format!("{continue_uuid}")).label(format!("Yes, enter the book \"{}\"", &title)),
+                    CreateButton::new(format!("{continue_uuid}")).label(format!("Yes, enter the book \"{}\"", title)),
                     CreateButton::new(format!("{cancel_uuid}")).label("No, I want to try again").style(ButtonStyle::Danger),
                 ])]);
             ctx.send(reply).await?;

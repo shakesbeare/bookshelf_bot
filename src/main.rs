@@ -5,8 +5,8 @@ use poise::serenity_prelude as serenity;
 
 use serenity::prelude::*;
 
-use bookshelf_bot::database::Database;
 use bookshelf_bot::commands::*;
+use bookshelf_bot::database::Database;
 use std::sync::atomic::AtomicBool;
 use tokio::sync::Mutex;
 use tracing_subscriber::Layer as _;
@@ -73,7 +73,15 @@ async fn main() -> anyhow::Result<()> {
             })
         })
         .options(poise::FrameworkOptions {
-            commands: vec![read(), unread(), count(), month(), year(), history(), edit()],
+            commands: vec![
+                read(),
+                unread(),
+                count(),
+                month(),
+                year(),
+                history(),
+                edit(),
+            ],
             ..Default::default()
         })
         .build();

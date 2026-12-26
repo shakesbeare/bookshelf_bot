@@ -165,15 +165,18 @@ pub async fn unread(
     }
 
     tracing::trace!("Updating database");
-    let Ok(count) = db.user_unread_book(&username.name, &matched_title).await else {
-        tracing::trace!("User has not read book");
-        ctx.send(
-            poise::CreateReply::default()
-                .content(format!("You haven't read*{}*!", title))
-                .ephemeral(true),
-        )
-        .await?;
-        return Ok(());
+    let count = match db.user_unread_book(&username.name, &title).await {
+        Err(e) => {
+            tracing::error!("{e}");
+            ctx.send(
+                poise::CreateReply::default()
+                    .content(format!("You haven't read*{}*!", title))
+                    .ephemeral(true),
+            )
+            .await?;
+            return Ok(());
+        }
+        Ok(count) => count
     };
 
     tracing::trace!("Responding to user");
@@ -261,11 +264,11 @@ pub async fn read(
     tracing::trace!("Adding book {} to user {}", title, ctx.author());
     tracing::trace!("Updating database");
     let Ok(count) = db.user_read_book(&username.name, &title).await else {
-        tracing::trace!("User already read book");
+        tracing::trace!("Failed to insert read entry");
         if let Err(e) = ctx
             .send(
                 poise::CreateReply::default()
-                    .content(format!("You have already read *{}*!", title))
+                    .content("An error occurred while adding read entry")
                     .ephemeral(true),
             )
             .await

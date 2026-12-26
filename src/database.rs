@@ -262,6 +262,7 @@ impl Database {
         Ok(count)
     }
 
+    /// Remove the most recent reading of a book from the database for the given user
     pub async fn user_unread_book<S: AsRef<str>>(&mut self, username: S, title: S) -> Result<i64> {
         let user_id = self.ensure_user(&username).await?;
         let book_id = self.ensure_book(&title).await?;
@@ -269,7 +270,14 @@ impl Database {
         sqlx::query(
             r#"
             DELETE FROM user_books_read
-            WHERE user_id = $1 AND book_id = $2
+            WHERE id IN (
+                SELECT id FROM (
+                    SELECT  * FROM user_books_read
+                    WHERE user_id = $1 AND book_id = $2
+                    ORDER BY datetime DESC
+                    LIMIT 1
+                )
+            );
             "#,
         )
         .bind(user_id)

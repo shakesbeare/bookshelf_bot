@@ -9,6 +9,7 @@ use ::serenity::all::CreateInteractionResponseMessage;
 use ::serenity::all::CreateMessage;
 use ::serenity::all::EditMessage;
 use ::serenity::all::GetMessages;
+use ::serenity::all::GuildChannel;
 use ::serenity::all::GuildId;
 use ::serenity::all::Interaction;
 use ::serenity::all::Message;
@@ -238,13 +239,16 @@ fn check_win_thread(ctx: Arc<serenity::prelude::Context>) {
             let win_state = match check_time_and_assign_wins(Arc::clone(&ctx)).await {
                 Ok(v) => v,
                 Err(e) => {
-                    tracing::error!("An error occurred while checking if it was time to win:\n{}", e);
+                    tracing::error!(
+                        "An error occurred while checking if it was time to win:\n{}",
+                        e
+                    );
                     sleep_until_next_win().await;
                     continue;
                 }
             };
 
-            let channel = {
+            let channel: GuildChannel = {
                 let Some(cache) = ctx.cache() else {
                     tracing::error!("No cache found in context, skipping");
                     continue;
@@ -259,12 +263,21 @@ fn check_win_thread(ctx: Arc<serenity::prelude::Context>) {
                     continue;
                 };
 
-                match guild.default_channel_guaranteed() {
+                let default_channel = match guild.default_channel_guaranteed() {
                     Some(v) => v.clone(),
                     None => {
                         tracing::error!("No default channel found");
                         continue;
                     }
+                };
+
+                if let Some(id) = guild.system_channel_id {
+                    let Some(c) = guild.channels.get(&id) else {
+                        return default_channel;
+                    };
+                    c.clone()
+                } else {
+                    default_channel
                 }
             };
 
@@ -325,7 +338,7 @@ fn check_win_thread(ctx: Arc<serenity::prelude::Context>) {
             sleep_until_next_win().await;
             let Some(writer) = CHAN_WRITER.get() else {
                 tracing::error!("Failed to notify live leaderboard to update: Writer was `None`");
-                continue
+                continue;
             };
 
             if let Err(e) = writer.send(()).await {

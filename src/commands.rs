@@ -3,6 +3,7 @@ use crate::DB;
 use crate::INTERACTION_WAKER;
 use crate::TitleCase as _;
 use crate::database::BookRead;
+use crate::database::ReplaceUsernames as _;
 use crate::database::Since;
 use crate::fuzzy::ListFormatter;
 use crate::fuzzy::Matcher;
@@ -58,8 +59,15 @@ pub async fn history(
     #[description = "Username"] username: Option<String>,
 ) -> Result<()> {
     tracing::info!("{} used `{}`", ctx.author().name, ctx.invocation_string());
+    let display_name = username.clone().unwrap_or(
+        ctx.author_member()
+            .await
+            .unwrap()
+            .display_name()
+            .to_string(),
+    );
     let username = username.unwrap_or(ctx.author().name.clone());
-    tracing::trace!("Listing all read books for {}", &username);
+    tracing::trace!("Listing all read books for {}", &display_name);
     tracing::trace!("Acquiring Mutex");
     let mut db = DB.get().context("Failed to acquire DB Mutex")?.lock().await;
     tracing::trace!("Getting list");
@@ -292,7 +300,8 @@ pub async fn read(
 pub async fn month(ctx: crate::Context<'_>) -> Result<()> {
     tracing::info!("{} used `{}`", ctx.author().name, ctx.command().name);
     let db = DB.get().context("Failed to acquire DB Mutex")?.lock().await;
-    let monthly = db.monthly_leaderboard().await?;
+    let mut monthly = db.monthly_leaderboard().await?;
+    monthly.replace_usernames(&ctx.guild().unwrap());
     let month_year = chrono::Utc::now().format("%B %Y").to_string();
     let board = make_leaderboard(&monthly);
 
@@ -312,7 +321,8 @@ pub async fn month(ctx: crate::Context<'_>) -> Result<()> {
 pub async fn year(ctx: crate::Context<'_>) -> Result<()> {
     tracing::info!("{} used `{}`", ctx.author().name, ctx.command().name);
     let db = DB.get().context("Failed to acquire DB Mutex")?.lock().await;
-    let yearly = db.yearly_leaderboard().await?;
+    let mut yearly = db.yearly_leaderboard().await?;
+    yearly.replace_usernames(&ctx.guild().unwrap());
     let year = chrono::Utc::now().format("%Y").to_string();
     let board = make_leaderboard(&yearly);
     ctx.send(

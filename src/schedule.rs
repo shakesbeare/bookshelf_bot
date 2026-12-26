@@ -31,6 +31,7 @@ use crate::InteractionWaker;
 use crate::NEXT_MONTHLY_WIN;
 use crate::NEXT_YEARLY_WIN;
 use crate::WinState;
+use crate::database::ReplaceUsernames as _;
 use crate::make_leaderboard;
 
 #[cfg(debug_assertions)]
@@ -168,6 +169,7 @@ async fn live_leaderboard_inner(
     };
     loop {
         if (rx.recv().await).is_some() {
+            tracing::info!("Updating live leaderboard");
             let db = match DB.get() {
                 None => {
                     tracing::error!(
@@ -178,7 +180,7 @@ async fn live_leaderboard_inner(
                 Some(v) => v.lock().await,
             };
 
-            let monthly = match db.monthly_leaderboard().await {
+            let mut monthly = match db.monthly_leaderboard().await {
                 Err(e) => {
                     tracing::error!("An error occurred while fetching the monthly leaderboard: ");
                     tracing::error!("{}", e);
@@ -186,7 +188,7 @@ async fn live_leaderboard_inner(
                 }
                 Ok(v) => v,
             };
-            let yearly = match db.yearly_leaderboard().await {
+            let mut yearly = match db.yearly_leaderboard().await {
                 Err(e) => {
                     tracing::error!("An error occurred while fetching the yearly leaderboard: ");
                     tracing::error!("{}", e);
@@ -195,6 +197,12 @@ async fn live_leaderboard_inner(
                 Ok(v) => v,
             };
 
+            if let Some(guild) = ctx.cache.guilds().first()
+                && let Some(guild) = guild.to_guild_cached(&ctx.cache)
+            {
+                yearly.replace_usernames(&guild);
+                monthly.replace_usernames(&guild);
+            };
             let yearly = make_leaderboard(&yearly);
             let monthly = make_leaderboard(&monthly);
 
@@ -230,8 +238,7 @@ fn check_win_thread(ctx: Arc<serenity::prelude::Context>) {
             let win_state = match check_time_and_assign_wins(Arc::clone(&ctx)).await {
                 Ok(v) => v,
                 Err(e) => {
-                    tracing::error!("An error occurred while checking if it was time to win.");
-                    tracing::error!("{}", e);
+                    tracing::error!("An error occurred while checking if it was time to win:\n{}", e);
                     sleep_until_next_win().await;
                     continue;
                 }
@@ -316,6 +323,14 @@ fn check_win_thread(ctx: Arc<serenity::prelude::Context>) {
                 }
             }
             sleep_until_next_win().await;
+            let Some(writer) = CHAN_WRITER.get() else {
+                tracing::error!("Failed to notify live leaderboard to update: Writer was `None`");
+                continue
+            };
+
+            if let Err(e) = writer.send(()).await {
+                tracing::error!("Failed to notify live leaderboard to update {}", e);
+            }
         }
     });
 }

@@ -1,6 +1,7 @@
 use anyhow::Context;
 use anyhow::Result;
 use chrono::prelude::*;
+use serenity::all::GuildRef;
 use sqlx::{Pool, Sqlite, sqlite::SqlitePoolOptions};
 
 use crate::TitleCase as _;
@@ -43,6 +44,29 @@ pub struct User(pub String);
 pub struct LeaderboardEntry {
     pub username: String,
     pub books_read: i64,
+}
+
+impl LeaderboardEntry {
+    /// Updates the username
+    pub fn replace_username(&mut self, guild: &GuildRef<'_>) {
+        let Some(member) = guild.member_named(&self.username) else {
+            return;
+        };
+
+        self.username = member.display_name().to_string();
+    }
+}
+
+pub trait ReplaceUsernames {
+    fn replace_usernames(&mut self, guild: &GuildRef<'_>);
+}
+
+impl ReplaceUsernames for Vec<LeaderboardEntry> {
+    fn replace_usernames(&mut self, guild: &GuildRef<'_>) {
+        for entry in self.iter_mut() {
+            entry.replace_username(guild);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize, sqlx::FromRow)]
